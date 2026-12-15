@@ -128,6 +128,26 @@ const db = supabase.createClient(
 
   let siteSettings = null;
 
+// Supabase catalogue values are untrusted; escape output and validate URLs.
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+}
+function safeImageUrl(value) {
+  if (!value) return "";
+  try {
+    const url = new URL(String(value), window.location.origin);
+    if (url.protocol !== "https:" && url.origin !== window.location.origin) return "";
+    if (url.protocol !== "https:" && url.protocol !== "http:") return "";
+    return url.href;
+  } catch { return ""; }
+}
+function safePrice(value) {
+  const price = Number(value);
+  return Number.isFinite(price) && price >= 0 ? price.toFixed(0) : "—";
+}
+
 async function loadSettings() {
   const { data, error } = await db
     .from("pf_settings")
@@ -167,48 +187,33 @@ if (siteSettings.is_accepting_orders === false) {
     return;
   }
 
-  menu.innerHTML = products.map(product => `
-    <article class="pf-menu-card pf-observe">
-
-      <div class="pf-menu-image-wrap">
-        <div class="pf-menu-image">
-          <img
-            src="${product.image_path}"
-            alt="${product.image_alt || product.name}"
-          >
-        </div>
-      </div>
-
-      <div class="pf-menu-body">
-
-        <h3 class="pf-menu-name">${product.name}</h3>
-
-        <p class="pf-menu-desc">
-          ${product.description || ""}
-        </p>
-
-        <div class="pf-menu-footer">
-
-          <div class="pf-menu-price">
-            ${product.original_price
-              ? `<span style="text-decoration:line-through;opacity:0.6;">₹${product.original_price}</span>`
-              : ""
-            }
-            ₹${product.price}
+  menu.innerHTML = products.map(product => {
+    const imageUrl = safeImageUrl(product.image_path);
+    const name = escapeHtml(product.name);
+    const imageAlt = escapeHtml(product.image_alt || product.name);
+    const description = escapeHtml(product.description || "");
+    const item = escapeHtml(product.tally_param || product.name);
+    const price = safePrice(product.price);
+    const originalPrice = product.original_price ? safePrice(product.original_price) : "";
+    return `
+      <article class="pf-menu-card pf-observe">
+        <div class="pf-menu-image-wrap"><div class="pf-menu-image">
+          ${imageUrl ? `<img src="${escapeHtml(imageUrl)}" alt="${imageAlt}" loading="lazy" decoding="async">` : ""}
+        </div></div>
+        <div class="pf-menu-body">
+          <h3 class="pf-menu-name">${name}</h3>
+          <p class="pf-menu-desc">${description}</p>
+          <div class="pf-menu-footer">
+            <div class="pf-menu-price">
+              ${originalPrice ? `<span style="text-decoration:line-through;opacity:0.6;">₹${originalPrice}</span>` : ""}
+              ₹${price}
+            </div>
+            <button class="pf-btn-preorder" data-item="${item}">Pre-Order</button>
           </div>
-
-          <button
-            class="pf-btn-preorder"
-            data-item="${product.tally_param || product.name}">
-            Pre-Order
-          </button>
-
         </div>
-
-      </div>
-
-    </article>
-  `).join("");
+      </article>
+    `;
+  }).join("");
 
     
 
